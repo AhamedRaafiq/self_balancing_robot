@@ -1,0 +1,10 @@
+# Auto-generated LQR & Physical Parameters (Ubuntu Python-Control LQR Solver)
+sbr_controller:
+  ros__parameters:
+    wheel_radius_m: 0.033500
+    wheel_separation_m: 0.145000
+    axle_to_cog_m: 0.056500
+    k_pos: -4.472136
+    k_vel: -6.797352
+    k_theta: -44.366485
+    k_thetadot: -7.949245

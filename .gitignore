@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ROS 2 Colcon Workspace
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# ESP-IDF Firmware Build Artifacts
+firmware/build/
+firmware/sdkconfig.old
+firmware/managed_components/
+
+# Data Logs & Rosbags (keep folder, ignore heavy binary bags)
+*.mcap
+*.db3
+matlab/*.asv
+
+# IDE & OS
+.vscode/
+.DS_Store
