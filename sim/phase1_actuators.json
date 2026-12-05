@@ -1,0 +1,15 @@
+{
+  "K_t_prime": 0.5252113122032547,
+  "K_voltage": 0.052521131220325465,
+  "B_emf": 0.019703351604733188,
+  "tau_stall_total_Nm": 0.6303,
+  "tau_cont_total_Nm": 0.3151,
+  "tau_gravity_gradient": 0.332445435,
+  "theta_static_max_deg": 71.41011708899447,
+  "theta_dynamic_max_deg": 90.0,
+  "theta_cutoff_deg": 35.0,
+  "v_linear_max_mps": 0.9822702500000001,
+  "K_tau_to_pwm_10bit": 1623.0366492146597,
+  "K_tau_to_pwm_14bit": 25992.384578772013,
+  "pwm_deadzone_10bit": 85
+}

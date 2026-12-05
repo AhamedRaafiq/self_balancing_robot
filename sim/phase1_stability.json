@@ -1,0 +1,20 @@
+{
+  "eigenvalues_real": [
+    0.0,
+    0.0,
+    10.190851083612671,
+    -10.190851083612671
+  ],
+  "eigenvalues_imag": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "lambda_unstable": 10.190851083612671,
+  "tau_fall_ms": 98.12723116011804,
+  "rank_controllability": 4,
+  "rank_observability": 4,
+  "is_controllable": true,
+  "is_observable": true
+}
