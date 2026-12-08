@@ -1,17 +1,18 @@
-# ====================================================================
-#  AUTO-GENERATED PHASE 1 LQR & SYSTEM PARAMETERS FOR ROS 2
-# ====================================================================
 /**:
   ros__parameters:
     lqr_controller:
-      k_x: -4.472136
-      k_x_dot: -9.772448
-      k_theta: -27.650588
-      k_theta_dot: -7.354966
+      k_x: -2.499878
+      k_x_dot: -2.288220
+      k_theta: -3.565860
+      k_theta_dot: -0.457813
       loop_rate_hz: 500
       max_tilt_cutoff_deg: 35.0
+      stall_torque_nm: 0.6303
     robot_physical:
-      mass_kg: 0.7
+      mass_total_kg: 0.7000
+      mass_body_kg: 0.6000
       wheel_radius_m: 0.0335
-      axle_to_cog_m: 0.0565
-      track_width_m: 0.145
+      axle_to_cog_m: 0.065917
+      track_width_m: 0.1450
+      gear_ratio: 21.3
+      armature_resistance_ohm: 10.0
