@@ -1,121 +1,123 @@
-/*
- * SBR Firmware - Phase 3 Step 3.1 (Scaffolding Bring-Up)
- * MOTORS ARE DISABLED in this step.
- */
 #include <stdio.h>
-#include <stdint.h>
-#include <math.h>
-
+#include <inttypes.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-
 #include "esp_log.h"
-#include "esp_timer.h"
-#include "esp_idf_version.h"
-#include "esp_heap_caps.h"
-
-#include "sdkconfig.h"
+#include "esp_adc/adc_oneshot.h"
 #include "config.h"
-#include "lqr_gains.h"
+#include "mcpwm_motor.h"
+#include "pcnt_encoder.h"
 
-static const char *TAG = "sbr";
+static const char *TAG = "POWER_DIAG";
 
-/* Core 0 probe: future home of the 500 Hz control loop */
-static void rt_timing_probe_task(void *arg)
-{
-    (void)arg;
-    const TickType_t period = pdMS_TO_TICKS(RT_PROBE_PERIOD_MS);
-    TickType_t last_wake    = xTaskGetTickCount();
+static adc_oneshot_unit_handle_t s_adc_handle = NULL;
 
-    float    fpu_sink  = 0.0f;
-    int64_t  t_last    = esp_timer_get_time();
-    uint32_t n         = 0;
-    int32_t  dt_min_us = INT32_MAX;
-    int32_t  dt_max_us = INT32_MIN;
-    int64_t  dt_sum_us = 0;
+static void init_battery_adc(void) {
+    adc_oneshot_unit_init_cfg_t init_config = {
+        .unit_id = ADC_UNIT_1,
+    };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&init_config, &s_adc_handle));
 
-    ESP_LOGI(TAG, "V3/V7 | Core %d | rt_timing_probe started (%d ms period)",
-             xPortGetCoreID(), RT_PROBE_PERIOD_MS);
+    adc_oneshot_chan_cfg_t chan_config = {
+        .bitwidth = ADC_BITWIDTH_DEFAULT,
+        .atten = ADC_ATTEN_DB_12, // Measure up to ~3.1V on GPIO 1
+    };
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc_handle, ADC_CHANNEL_0, &chan_config));
+}
 
-    for (;;) {
-        vTaskDelayUntil(&last_wake, period);
+static float read_battery_voltage(void) {
+    int raw = 0;
+    adc_oneshot_read(s_adc_handle, ADC_CHANNEL_0, &raw);
+    // Pin voltage = (raw / 4095) * 3.1V. Battery voltage = pin voltage * divider ratio (5.215686)
+    float pin_volts = ((float)raw / 4095.0f) * 3.1f;
+    return pin_volts * 5.215686f;
+}
 
-        /* Test single-precision FPU hardware math */
-        fpu_sink += sinf((float)n * 0.001f) * 0.5f + cosf((float)n * 0.0007f) * 0.25f;
+void app_main(void) {
+    ESP_LOGI(TAG, "==================================================");
+    ESP_LOGI(TAG, " SBR Step 3.2: Battery & Motor Power Diagnostics");
+    ESP_LOGI(TAG, "==================================================");
 
-        /* Measure execution timing statistics */
-        int64_t t_now = esp_timer_get_time();
-        int32_t dt    = (int32_t)(t_now - t_last);
-        t_last = t_now;
+    init_battery_adc();
+    ESP_ERROR_CHECK(bsp_motor_init());
+    ESP_ERROR_CHECK(bsp_encoder_init());
 
-        if (dt < dt_min_us) dt_min_us = dt;
-        if (dt > dt_max_us) dt_max_us = dt;
-        dt_sum_us += dt;
-        ++n;
+    // 1. Log resting battery voltage
+    float vbat_rest = read_battery_voltage();
+    ESP_LOGI(TAG, ">>> RESTING BATTERY VOLTAGE: %.2f V <<<", (double)vbat_rest);
 
-        if (n >= RT_PROBE_REPORT_N) {
-            ESP_LOGI(TAG, "V7 | Core %d | probe: mean/min/max period = %ld / %ld / %ld us (fpu=%f)",
-                     xPortGetCoreID(),
-                     (long)(dt_sum_us / (int64_t)n),
-                     (long)dt_min_us, (long)dt_max_us,
-                     (double)fpu_sink);
-            n = 0; dt_min_us = INT32_MAX; dt_max_us = INT32_MIN; dt_sum_us = 0;
+    ESP_LOGW(TAG, "Starting motor tests in 3 seconds (keep suspended)...");
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    bsp_motor_set_enable(true);
+
+    // ----------------------------------------------------
+    // TEST 1: RIGHT MOTOR ONLY @ 60%
+    // ----------------------------------------------------
+    ESP_LOGI(TAG, "");
+    ESP_LOGI(TAG, "--- [TEST 1] RIGHT MOTOR ONLY @ 60%% ---");
+    bsp_encoder_reset();
+    bsp_motor_set_duty(0.0f, 0.60f);
+
+    for (int i = 0; i < 5; i++) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        int32_t left_ticks = 0, right_ticks = 0;
+        bsp_encoder_read(&left_ticks, &right_ticks);
+        float vbat = read_battery_voltage();
+        ESP_LOGI(TAG, "  Right ON | Vbat: %.2f V | Left: %" PRId32 " | Right: %" PRId32,
+                 (double)vbat, left_ticks, right_ticks);
+    }
+    bsp_motor_set_duty(0.0f, 0.0f);
+    vTaskDelay(pdMS_TO_TICKS(1500));
+
+    // ----------------------------------------------------
+    // TEST 2: LEFT MOTOR BREAK-IN (Ramping 60% to 80%)
+    // ----------------------------------------------------
+    ESP_LOGI(TAG, "");
+    ESP_LOGI(TAG, "--- [TEST 2] LEFT MOTOR BREAK-IN (60%% -> 80%%) ---");
+    float test_duties[] = {0.60f, 0.70f, 0.80f};
+
+    for (int step = 0; step < 3; step++) {
+        float duty = test_duties[step];
+        ESP_LOGI(TAG, ">> Testing LEFT at %.0f%% Duty <<", duty * 100.0f);
+        bsp_encoder_reset();
+        bsp_motor_set_duty(duty, 0.0f);
+
+        for (int i = 0; i < 5; i++) {
+            vTaskDelay(pdMS_TO_TICKS(200));
+            int32_t left_ticks = 0, right_ticks = 0;
+            bsp_encoder_read(&left_ticks, &right_ticks);
+            float vbat = read_battery_voltage();
+            ESP_LOGI(TAG, "  Left ON  | Vbat: %.2f V | Left: %" PRId32 " | Right: %" PRId32,
+                     (double)vbat, left_ticks, right_ticks);
         }
     }
-}
+    bsp_motor_set_duty(0.0f, 0.0f);
+    vTaskDelay(pdMS_TO_TICKS(1500));
 
-/* Core 1 heartbeat: future home of the Wi-Fi telemetry task */
-static void comms_heartbeat_task(void *arg)
-{
-    (void)arg;
-    ESP_LOGI(TAG, "V3 | Core %d | comms_heartbeat started (1000 ms period)", xPortGetCoreID());
+    // ----------------------------------------------------
+    // TEST 3: DUAL MOTORS @ 70%
+    // ----------------------------------------------------
+    ESP_LOGI(TAG, "");
+    ESP_LOGI(TAG, "--- [TEST 3] DUAL MOTORS @ 70%% ---");
+    bsp_encoder_reset();
+    bsp_motor_set_duty(0.70f, 0.70f);
 
-    for (uint32_t i = 0; ; ++i) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        ESP_LOGI(TAG, "V6 | Core %d | hb=%lu  heap_internal=%u  heap_psram=%u",
-                 xPortGetCoreID(), (unsigned long)i,
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    for (int i = 0; i < 8; i++) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        int32_t left_ticks = 0, right_ticks = 0;
+        bsp_encoder_read(&left_ticks, &right_ticks);
+        float vbat = read_battery_voltage();
+        ESP_LOGI(TAG, "  Dual ON  | Vbat: %.2f V | Left: %" PRId32 " | Right: %" PRId32,
+                 (double)vbat, left_ticks, right_ticks);
     }
-}
 
-void app_main(void)
-{
-    ESP_LOGI(TAG, "==========================================================");
-    ESP_LOGI(TAG, "  SBR FIRMWARE - Phase 3 Step 3.1 (Scaffolding Bring-Up)");
-    ESP_LOGI(TAG, "  MOTORS: disabled (STBY external pull-down, Hi-Z coast)");
-    ESP_LOGI(TAG, "==========================================================");
+    bsp_motor_stop();
+    ESP_LOGI(TAG, "");
+    ESP_LOGI(TAG, "==================================================");
+    ESP_LOGI(TAG, "Diagnostics finished. MOTORS DISABLED (STBY=LOW).");
+    ESP_LOGI(TAG, "==================================================");
 
-    ESP_LOGI(TAG, "V1 | IDF %d.%d.%d | target=%s | cores=%d | cpu=%d MHz",
-             ESP_IDF_VERSION_MAJOR, ESP_IDF_VERSION_MINOR, ESP_IDF_VERSION_PATCH,
-             CONFIG_IDF_TARGET, configNUM_CORES, CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
-    ESP_LOGI(TAG, "V2 | FreeRTOS tick=%d Hz | optimization=-O2 (PERF)",
-             CONFIG_FREERTOS_HZ);
-
-    ESP_LOGI(TAG, "V6 | PSRAM free     : %u bytes",
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    ESP_LOGI(TAG, "   | Internal free  : %u bytes",
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-
-    ESP_LOGI(TAG, "V5 | LQR K = [%.6f, %.6f, %.6f, %.6f]",
-             (double)LQR_GAIN_POS_X, (double)LQR_GAIN_VEL_X,
-             (double)LQR_GAIN_PITCH_THETA, (double)LQR_GAIN_PITCH_RATE_DOT);
-    ESP_LOGI(TAG, "   | Rw=%.4f m  l=%.6f m  m=%.3f kg  G=%.1f  Ra=%.1f ohm",
-             (double)ROBOT_WHEEL_RADIUS_M, (double)ROBOT_AXLE_TO_COG_L_M,
-             (double)ROBOT_TOTAL_MASS_KG, (double)MOTOR_GEAR_RATIO,
-             (double)MOTOR_ARMATURE_RESISTANCE);
-    ESP_LOGI(TAG, "   | Safety: cutoff=%.1f deg, traction clamp=+-%.2f N*m",
-             (double)ROBOT_SAFETY_TILT_LIMIT_DEG, (double)TRACTION_LIMIT_NM);
-
-    /* Launch Core 0 task (control domain) */
-    xTaskCreatePinnedToCore(rt_timing_probe_task, "rt_probe",
-                            STACK_CONTROL, NULL, PRIO_CONTROL,
-                            NULL, CORE_ID_CONTROL);
-
-    /* Launch Core 1 task (comms & housekeeping domain) */
-    xTaskCreatePinnedToCore(comms_heartbeat_task, "comms_hb",
-                            STACK_HOUSEKEEPING, NULL, PRIO_HOUSEKEEPING,
-                            NULL, CORE_ID_COMMS);
-
-    ESP_LOGI(TAG, "Task spawn complete. Core 0 = control domain, Core 1 = comms domain.");
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
 }

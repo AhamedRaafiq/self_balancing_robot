@@ -1,9 +1,16 @@
 idf_component_register(
     SRCS
         "main.c"
+        "bsp/mcpwm_motor.c"
+        "bsp/pcnt_encoder.c"
     INCLUDE_DIRS
         "."
+        "bsp"
     REQUIRES
+        esp_driver_gpio
+        esp_driver_mcpwm
+        esp_driver_pcnt
+        esp_adc
         esp_timer
-        heap
+        freertos
 )
