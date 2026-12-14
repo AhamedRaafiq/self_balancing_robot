@@ -1,18 +1,14 @@
-/**:
+lqr_controller:
   ros__parameters:
-    lqr_controller:
-      k_x: -2.499878
-      k_x_dot: -2.288220
-      k_theta: -3.565860
-      k_theta_dot: -0.457813
-      loop_rate_hz: 500
-      max_tilt_cutoff_deg: 35.0
-      stall_torque_nm: 0.6303
-    robot_physical:
-      mass_total_kg: 0.7000
-      mass_body_kg: 0.6000
-      wheel_radius_m: 0.0335
-      axle_to_cog_m: 0.065917
-      track_width_m: 0.1450
-      gear_ratio: 21.3
-      armature_resistance_ohm: 10.0
+    control_frequency_hz: 500.0
+    wheel_radius_m: 0.0335
+    track_width_m: 0.1450
+    gains:
+      k_x: -1.664332
+      k_x_dot: -5.623801
+      k_theta: -29.747277
+      k_theta_dot: -1.577836
+    safety:
+      max_pitch_deg: 35.0
+      max_voltage_v: 12.0
+      max_current_a: 3.2
