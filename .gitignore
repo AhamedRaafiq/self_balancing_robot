@@ -22,3 +22,9 @@ matlab/*.asv
 # IDE & OS
 .vscode/
 .DS_Store
+
+# ESP-IDF build artifacts (generated, never commit)
+firmware/build/
+firmware/sdkconfig
+firmware/dependencies.lock
+firmware/managed_components/
