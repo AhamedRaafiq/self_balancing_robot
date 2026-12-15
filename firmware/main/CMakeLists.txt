@@ -3,6 +3,7 @@ idf_component_register(
         "main.c"
         "bsp/mcpwm_motor.c"
         "bsp/pcnt_encoder.c"
+        "bsp/mpu6500_imu.c"
     INCLUDE_DIRS
         "."
         "bsp"
@@ -10,6 +11,7 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_mcpwm
         esp_driver_pcnt
+        esp_driver_i2c
         esp_adc
         esp_timer
         freertos
