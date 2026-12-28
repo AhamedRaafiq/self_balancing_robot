@@ -1,92 +1,46 @@
-<mujoco model="sbr_digital_twin">
-  <compiler angle="degree" coordinate="local" autolimits="true" inertiafromgeom="false"/>
-
-  <option timestep="0.0002" gravity="0 0 -9.80665" integrator="RK4" cone="elliptic" iterations="50" tolerance="1e-10">
-    <flag contact="enable" energy="enable"/>
-  </option>
-
-  <visual>
-    <global offwidth="1920" offheight="1080"/>
-    <quality shadowsize="4096"/>
-    <map stiffness="100"/>
-  </visual>
+<mujoco model="self_balancing_robot_v3">
+  <compiler angle="radian" coordinate="local" inertiafromgeom="false"/>
+  <option timestep="0.0002" integrator="RK4" gravity="0 0 -9.80665"/>
 
   <default>
-    <geom contype="1" conaffinity="1" condim="3"/>
-    <joint limited="false"/>
+    <joint damping="0.0001" armature="0.0009074"/>
+    <geom contype="1" conaffinity="1" condim="3" friction="0.8 0.001 0.0001" solref="0.002 1.0"/>
   </default>
 
-  <asset>
-    <!-- Materials and Color Palettes -->
-    <material name="mat_chassis" rgba="0.12 0.35 0.75 1.0" specular="0.4" shininess="0.5"/>
-    <material name="mat_battery" rgba="0.15 0.15 0.15 1.0" specular="0.2"/>
-    <material name="mat_pcb" rgba="0.05 0.55 0.25 1.0" specular="0.6"/>
-    <material name="mat_tire" rgba="0.08 0.08 0.08 1.0" roughness="0.9"/>
-    <material name="mat_hub" rgba="0.85 0.85 0.85 1.0"/>
-    <material name="mat_sensor" rgba="0.95 0.20 0.10 1.0"/>
-    <material name="mat_grid" rgba="0.88 0.88 0.88 1.0"/>
-  </asset>
-
   <worldbody>
-    <!-- Illumination -->
-    <light directional="true" diffuse="0.85 0.85 0.85" specular="0.3 0.3 0.3" pos="1.5 1.0 3.0" dir="-0.5 -0.3 -1.0"/>
-    <light directional="true" diffuse="0.35 0.35 0.35" specular="0.1 0.1 0.1" pos="-1.5 -1.0 2.0" dir="0.5 0.3 -1.0"/>
-
     <!-- Ground Plane -->
-    <geom name="ground_plane" type="plane" size="10 10 0.1" material="mat_grid"
-          friction="0.8 0.001 0.0001" solref="0.002 1.0" solimp="0.9 0.95 0.001"/>
+    <geom name="floor" type="plane" size="5 5 0.1" rgba="0.2 0.25 0.3 1"/>
+    <light directional="true" pos="0 0 3" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
 
-    <!-- Tracking Cameras -->
-    <camera name="tracking_cam" pos="0.0 -0.65 0.15" xyaxes="1 0 0 0 0.2 0.98"/>
-    <camera name="side_cam" pos="-0.65 0.0 0.15" xyaxes="0 -1 0 0.2 0 0.98"/>
+    <!-- Robot Chassis Body -->
+    <body name="chassis" pos="0 0 0.0335">
+      <freejoint name="root"/>
+      <inertial pos="0 0 0.069187" mass="0.8000" 
+                diaginertia="0.003500 0.0030550 0.001200"/>
+      
+      <!-- Visual Geometry: Main Body + Top PowerBank -->
+      <geom name="chassis_geom" type="box" size="0.0275 0.060 0.090" pos="0 0 0.090" rgba="0.1 0.5 0.8 0.9"/>
+      <geom name="powerbank_geom" type="box" size="0.025 0.050 0.015" pos="0 0 0.180" rgba="0.1 0.1 0.1 0.95"/>
+      <site name="imu_site" pos="0.015 0 0.020" size="0.005"/>
 
-    <!-- Chassis Body: Centered at Chassis CoG (z = 0.099417 m above ground when upright) -->
-    <body name="chassis" pos="0 0 0.099417">
-      <freejoint name="chassis_freejoint"/>
-
-      <!-- Phase 1 v2 Chassis Mass & Inertia Properties -->
-      <inertial pos="0 0 0" mass="0.6000" diaginertia="0.002340 0.00177125 0.00087125"/>
-
-      <!-- Chassis Visuals -->
-      <geom name="chassis_geom" type="box" size="0.0275 0.0600 0.0900" material="mat_chassis" contype="0" conaffinity="0"/>
-      <geom name="battery_geom" type="box" size="0.020 0.045 0.030" pos="0 0 -0.045" material="mat_battery" contype="0" conaffinity="0"/>
-      <geom name="esp32_pcb" type="box" size="0.025 0.035 0.003" pos="0 0 0.080" material="mat_pcb" contype="0" conaffinity="0"/>
-
-      <!-- IMU Site -->
-      <geom name="imu_geom" type="box" size="0.010 0.010 0.002" pos="0.015 0.0 -0.045917" material="mat_sensor" contype="0" conaffinity="0"/>
-      <site name="imu_site" pos="0.015 0.0 -0.045917" size="0.004"/>
-
-      <!-- Left Wheel Assembly -->
-      <body name="wheel_left" pos="0.0 0.0725 -0.065917">
-        <inertial pos="0 0 0" mass="0.0500" diaginertia="1.6845e-05 2.8056e-05 1.6845e-05"/>
-        <joint name="left_wheel_joint" type="hinge" axis="0 1 0" armature="0.00090738"/>
-        <geom name="wheel_left_collision" type="cylinder" size="0.0335 0.0130" euler="90 0 0"
-              material="mat_tire" friction="0.8 0.001 0.0001" solref="0.002 1.0" solimp="0.9 0.95 0.001"/>
-        <geom name="wheel_left_hub" type="cylinder" size="0.0200 0.0135" euler="90 0 0" material="mat_hub" contype="0" conaffinity="0"/>
+      <!-- Left Wheel -->
+      <body name="wheel_left" pos="0 0.0725 0">
+        <inertial pos="0 0 0" mass="0.0500" diaginertia="1.6845e-05 0.00002806 1.6845e-05"/>
+        <joint name="joint_left" type="hinge" axis="0 1 0"/>
+        <geom name="geom_wheel_l" type="cylinder" size="0.0335 0.013" quat="0.7071 0.7071 0 0" rgba="0.2 0.2 0.2 1"/>
       </body>
 
-      <!-- Right Wheel Assembly -->
-      <body name="wheel_right" pos="0.0 -0.0725 -0.065917">
-        <inertial pos="0 0 0" mass="0.0500" diaginertia="1.6845e-05 2.8056e-05 1.6845e-05"/>
-        <joint name="right_wheel_joint" type="hinge" axis="0 1 0" armature="0.00090738"/>
-        <geom name="wheel_right_collision" type="cylinder" size="0.0335 0.0130" euler="90 0 0"
-              material="mat_tire" friction="0.8 0.001 0.0001" solref="0.002 1.0" solimp="0.9 0.95 0.001"/>
-        <geom name="wheel_right_hub" type="cylinder" size="0.0200 0.0135" euler="90 0 0" material="mat_hub" contype="0" conaffinity="0"/>
+      <!-- Right Wheel -->
+      <body name="wheel_right" pos="0 -0.0725 0">
+        <inertial pos="0 0 0" mass="0.0500" diaginertia="1.6845e-05 0.00002806 1.6845e-05"/>
+        <joint name="joint_right" type="hinge" axis="0 1 0"/>
+        <geom name="geom_wheel_r" type="cylinder" size="0.0335 0.013" quat="0.7071 0.7071 0 0" rgba="0.2 0.2 0.2 1"/>
       </body>
     </body>
   </worldbody>
 
   <actuator>
-    <motor name="actuator_left" joint="left_wheel_joint" gear="1.0" ctrllimited="true" ctrlrange="-0.3151 0.3151"/>
-    <motor name="actuator_right" joint="right_wheel_joint" gear="1.0" ctrllimited="true" ctrlrange="-0.3151 0.3151"/>
+    <motor name="motor_left" joint="joint_left" gear="1" ctrllimited="true" ctrlrange="-0.36 0.36"/>
+    <motor name="motor_right" joint="joint_right" gear="1" ctrllimited="true" ctrlrange="-0.36 0.36"/>
   </actuator>
-
-  <sensor>
-    <gyro name="imu_gyro" site="imu_site"/>
-    <accelerometer name="imu_accel" site="imu_site"/>
-    <jointpos name="left_wheel_encoder" joint="left_wheel_joint"/>
-    <jointpos name="right_wheel_encoder" joint="right_wheel_joint"/>
-    <jointvel name="left_wheel_velocity" joint="left_wheel_joint"/>
-    <jointvel name="right_wheel_velocity" joint="right_wheel_joint"/>
-  </sensor>
 </mujoco>

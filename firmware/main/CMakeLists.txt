@@ -6,8 +6,12 @@ idf_component_register(
         "bsp/battery_adc.c"
         "bsp/mpu6500_imu.c"
         "control/state_estimator.c"
+        "control/lqr_controller.c"
+        "comms/wifi_manager.c"
+        "comms/udp_telemetry.c"
     INCLUDE_DIRS
         "."
         "bsp"
         "control"
+        "comms"
 )

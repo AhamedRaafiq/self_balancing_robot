@@ -1,14 +1,15 @@
-lqr_controller:
+# ROS 2 LQR Configuration Parameters (v3 - 900g Setup)
+sbr_controller:
   ros__parameters:
-    control_frequency_hz: 500.0
+    control_rate_hz: 500.0
+    sample_time_sec: 0.002
+    mass_total_kg: 0.9
     wheel_radius_m: 0.0335
-    track_width_m: 0.1450
-    gains:
-      k_x: -1.664332
-      k_x_dot: -5.623801
-      k_theta: -29.747277
-      k_theta_dot: -1.577836
-    safety:
-      max_pitch_deg: 35.0
-      max_voltage_v: 12.0
-      max_current_a: 3.2
+    track_width_m: 0.145
+    lever_arm_m: 0.0691875
+    max_traction_torque_nm: 0.36
+    lqr_gains:
+      k_x: -2.403129
+      k_v: -1.869589
+      k_theta: -4.629399
+      k_omega: -0.495371
