@@ -43,4 +43,8 @@
     <motor name="motor_left" joint="joint_left" gear="1" ctrllimited="true" ctrlrange="-0.36 0.36"/>
     <motor name="motor_right" joint="joint_right" gear="1" ctrllimited="true" ctrlrange="-0.36 0.36"/>
   </actuator>
+  <sensor>
+    <gyro name="imu_gyro" site="imu_site"/>
+    <accelerometer name="imu_accel" site="imu_site"/>
+  </sensor>
 </mujoco>

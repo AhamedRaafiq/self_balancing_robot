@@ -14,6 +14,7 @@ static const char *TAG = "PCNT_ENCODER";
 
 static pcnt_unit_handle_t s_pcnt_right = NULL;
 static pcnt_unit_handle_t s_pcnt_left = NULL;
+
 static int32_t s_accum_right_ticks = 0;
 static int32_t s_accum_left_ticks = 0;
 
@@ -64,7 +65,6 @@ static esp_err_t setup_unit(int pin_a, int pin_b, pcnt_unit_handle_t *unit_out, 
 
     pcnt_channel_set_edge_action(chan_a, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE);
     pcnt_channel_set_level_action(chan_a, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE);
-
     pcnt_channel_set_edge_action(chan_b, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE);
     pcnt_channel_set_level_action(chan_b, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE);
 
@@ -75,6 +75,7 @@ static esp_err_t setup_unit(int pin_a, int pin_b, pcnt_unit_handle_t *unit_out, 
 
     pcnt_event_callbacks_t cbs = {.on_reach = cb};
     pcnt_unit_register_event_callbacks(*unit_out, &cbs, NULL);
+
     pcnt_unit_enable(*unit_out);
     pcnt_unit_clear_count(*unit_out);
     pcnt_unit_start(*unit_out);
@@ -88,18 +89,12 @@ esp_err_t pcnt_encoder_init(void)
     s_accum_left_ticks = 0;
 
     esp_err_t ret = setup_unit(PIN_ENC_R_A, PIN_ENC_R_B, &s_pcnt_right, right_reach_event);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Right PCNT init failed");
-        return ret;
-    }
+    if (ret != ESP_OK) return ret;
 
     ret = setup_unit(PIN_ENC_L_A, PIN_ENC_L_B, &s_pcnt_left, left_reach_event);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Left PCNT init failed");
-        return ret;
-    }
+    if (ret != ESP_OK) return ret;
 
-    ESP_LOGI(TAG, "PCNT 4x Quadrature Encoders initialized on GPIO 18/19 and 20/21");
+    ESP_LOGI(TAG, "PCNT 4x Quadrature Encoders initialized (Forward Positive)");
     return ESP_OK;
 }
 
@@ -112,13 +107,14 @@ esp_err_t pcnt_encoder_get_counts(int32_t *left_ticks, int32_t *right_ticks)
     pcnt_unit_get_count(s_pcnt_right, &right_val);
     pcnt_unit_get_count(s_pcnt_left, &left_val);
 
+    // Both wheels count positive for forward wheel rotation
     if (left_ticks) {
-        *left_ticks = s_accum_left_ticks + left_val;
+        *left_ticks = -(s_accum_left_ticks + left_val);
     }
     if (right_ticks) {
-        // Mirrored mounting: invert right encoder sign in software
-        *right_ticks = -(s_accum_right_ticks + right_val);
+        *right_ticks = (s_accum_right_ticks + right_val);
     }
+
     return ESP_OK;
 }
 

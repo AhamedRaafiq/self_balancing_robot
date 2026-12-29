@@ -18,9 +18,12 @@ typedef struct {
 esp_err_t mpu6500_init(void);
 
 /**
- * @brief Stationary gyro calibration: average N samples to zero out bias
+ * @brief Stationary 3.0-second calibration (1500 samples at 2 ms = 3000 ms)
+ * Calibrates Gyro bias (gx, gy, gz) and calculates resting Accelerometer Pitch Trim
+ *
+ * @param out_pitch_trim_rad Output pointer to receive measured resting pitch angle (radians)
  */
-esp_err_t mpu6500_calibrate_gyro(int samples);
+esp_err_t mpu6500_calibrate_3s(float *out_pitch_trim_rad);
 
 /**
  * @brief Fast single-burst reading of all 14 IMU sensor registers

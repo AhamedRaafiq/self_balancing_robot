@@ -29,7 +29,6 @@ static const char *TAG = "MPU6500_IMU";
 
 static i2c_master_bus_handle_t s_bus_handle = NULL;
 static i2c_master_dev_handle_t s_dev_handle = NULL;
-
 static float s_gyro_bias_dps[3] = {0.0f, 0.0f, 0.0f};
 
 static esp_err_t i2c_write_reg(uint8_t reg_addr, uint8_t data)
@@ -53,6 +52,7 @@ esp_err_t mpu6500_init(void)
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
+
     esp_err_t ret = i2c_new_master_bus(&bus_config, &s_bus_handle);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to create I2C bus: %s", esp_err_to_name(ret));
@@ -64,6 +64,7 @@ esp_err_t mpu6500_init(void)
         .device_address = IMU_I2C_ADDR,
         .scl_speed_hz = I2C_FREQ_HZ,
     };
+
     ret = i2c_master_bus_add_device(s_bus_handle, &dev_config, &s_dev_handle);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to add I2C device: %s", esp_err_to_name(ret));
@@ -86,39 +87,56 @@ esp_err_t mpu6500_init(void)
 
     // Sample rate = 1 kHz / (1 + 0) = 1 kHz (DLPF enabled)
     i2c_write_reg(REG_SMPLRT_DIV, 0x00);
+
     // DLPF Gyro: 41 Hz bandwidth, 5.9 ms delay
     i2c_write_reg(REG_CONFIG, 0x03);
+
     // Gyro Full Scale: +-500 dps
     i2c_write_reg(REG_GYRO_CONFIG, 0x08);
+
     // Accel Full Scale: +-4G
     i2c_write_reg(REG_ACCEL_CONFIG, 0x08);
+
     // Accel DLPF: 44.8 Hz bandwidth
     i2c_write_reg(REG_ACCEL_CONFIG2, 0x03);
+
     // Bypass multiplexer mode
     i2c_write_reg(REG_INT_PIN_CFG, 0x02);
 
     return ESP_OK;
 }
 
-esp_err_t mpu6500_calibrate_gyro(int samples)
+esp_err_t mpu6500_calibrate_3s(float *out_pitch_trim_rad)
 {
-    if (samples <= 0) samples = 500;
+    const int samples = 1500; // 1500 samples * 2 ms = 3000 ms (3.0 seconds)
     float sum_gx = 0.0f, sum_gy = 0.0f, sum_gz = 0.0f;
-    uint8_t buf[6];
+    float sum_ax = 0.0f, sum_ay = 0.0f, sum_az = 0.0f;
+    uint8_t raw[14];
+
+    ESP_LOGI(TAG, "Starting 3.0s IMU Calibration (1500 samples)... KEEP ROBOT IN TARGET ZERO-BALANCE POSITION!");
 
     for (int i = 0; i < samples; i++) {
-        esp_err_t ret = i2c_read_bytes(0x43, buf, 6);
+        esp_err_t ret = i2c_read_bytes(REG_ACCEL_XOUT_H, raw, 14);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "I2C error during calibration sample %d", i);
             return ret;
         }
-        int16_t raw_gx = (int16_t)((buf[0] << 8) | buf[1]);
-        int16_t raw_gy = (int16_t)((buf[2] << 8) | buf[3]);
-        int16_t raw_gz = (int16_t)((buf[4] << 8) | buf[5]);
 
-        sum_gx += (float)raw_gx / GYRO_SCALE_500DPS;
-        sum_gy += (float)raw_gy / GYRO_SCALE_500DPS;
-        sum_gz += (float)raw_gz / GYRO_SCALE_500DPS;
+        int16_t ax = (int16_t)((raw[0] << 8) | raw[1]);
+        int16_t ay = (int16_t)((raw[2] << 8) | raw[3]);
+        int16_t az = (int16_t)((raw[4] << 8) | raw[5]);
+        int16_t gx = (int16_t)((raw[8] << 8) | raw[9]);
+        int16_t gy = (int16_t)((raw[10] << 8) | raw[11]);
+        int16_t gz = (int16_t)((raw[12] << 8) | raw[13]);
+
+        sum_ax += (float)ax / ACCEL_SCALE_4G;
+        sum_ay += (float)ay / ACCEL_SCALE_4G;
+        sum_az += (float)az / ACCEL_SCALE_4G;
+
+        sum_gx += (float)gx / GYRO_SCALE_500DPS;
+        sum_gy += (float)gy / GYRO_SCALE_500DPS;
+        sum_gz += (float)gz / GYRO_SCALE_500DPS;
+
         vTaskDelay(pdMS_TO_TICKS(2));
     }
 
@@ -126,8 +144,23 @@ esp_err_t mpu6500_calibrate_gyro(int samples)
     s_gyro_bias_dps[1] = sum_gy / (float)samples;
     s_gyro_bias_dps[2] = sum_gz / (float)samples;
 
-    ESP_LOGI(TAG, "Gyro Calibrated: Bias X=%+6.3f dps, Y=%+6.3f dps, Z=%+6.3f dps",
+    float mean_ax = sum_ax / (float)samples;
+    float mean_ay = sum_ay / (float)samples;
+    float mean_az = sum_az / (float)samples;
+
+    // Measured resting pitch angle relative to gravity
+    float resting_pitch_rad = atan2f(mean_ax, sqrtf(mean_ay * mean_ay + mean_az * mean_az));
+
+    if (out_pitch_trim_rad != NULL) {
+        *out_pitch_trim_rad = resting_pitch_rad;
+    }
+
+    ESP_LOGI(TAG, "Calibration Complete (3.0s):");
+    ESP_LOGI(TAG, "  -> Gyro Bias : X=%+6.3f dps, Y=%+6.3f dps, Z=%+6.3f dps",
              (double)s_gyro_bias_dps[0], (double)s_gyro_bias_dps[1], (double)s_gyro_bias_dps[2]);
+    ESP_LOGI(TAG, "  -> Pitch Trim: %+6.3f deg (%+7.4f rad) [Zeroed Out]",
+             (double)(resting_pitch_rad * 57.29578f), (double)resting_pitch_rad);
+
     return ESP_OK;
 }
 
@@ -156,5 +189,6 @@ esp_err_t mpu6500_read_data(mpu6500_data_t *data)
     data->gyro_dps[2] = ((float)gz / GYRO_SCALE_500DPS) - s_gyro_bias_dps[2];
 
     data->temp_c = ((float)t / 333.87f) + 21.0f;
+
     return ESP_OK;
 }

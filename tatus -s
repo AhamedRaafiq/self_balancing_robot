@@ -1,0 +1,276 @@
+[33mcommit 8fc3ae9535d84567fcff192ed9763849dacfb2c1[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m
+Author: AhamedRaafiq <ahamadraafiqq@gmail.com>
+Date:   Tue Dec 29 00:20:42 2026 +0530
+
+    feat(phase3-3.5): working dual-core firmware with SoftAP UDP telemetry and baseline LQR controller
+
+[1mdiff --git a/firmware/main/control/lqr_controller.c b/firmware/main/control/lqr_controller.c[m
+[1mnew file mode 100644[m
+[1mindex 0000000..b8e4699[m
+[1m--- /dev/null[m
+[1m+++ b/firmware/main/control/lqr_controller.c[m
+[36m@@ -0,0 +1,68 @@[m
+[32m+[m[32m#include "lqr_controller.h"[m
+[32m+[m[32m#include <math.h>[m
+[32m+[m[32m#include "esp_log.h"[m
+[32m+[m
+[32m+[m[32mstatic const char *TAG = "LQR_CTRL";[m
+[32m+[m
+[32m+[m[32m// Softened Tuned Gains with position decoupled (Kx = 0.0) for stable push recovery[m
+[32m+[m[32mstatic lqr_config_t s_cfg = {[m
+[32m+[m[32m    .k_x = 0.0f,              // Decoupled: robot stays upright without fighting absolute position[m
+[32m+[m[32m    .k_v = -1.258f,           // Velocity damping: brings linear speed smoothly to zero[m
+[32m+[m[32m    .k_theta = -2.150f,       // Pitch angle stiffness[m
+[32m+[m[32m    .k_theta_dot = -0.280f,   // Pitch rate damping[m
+[32m+[m[32m    .max_duty = 55.0f,        // Maximum safe motor PWM duty cycle (%)[m
+[32m+[m[32m    .max_tilt_rad = 0.4363f,  // 25.0 degrees cutoff[m
+[32m+[m[32m    .arm_tilt_rad = 0.0698f   // 4.0 degrees arming window[m
+[32m+[m[32m};[m
+[32m+[m
+[32m+[m[32mstatic const float K_TORQUE_TO_DUTY = 158.65f;[m
+[32m+[m
+[32m+[m[32mvoid lqr_controller_init(void)[m
+[32m+[m[32m{[m
+[32m+[m[32m    ESP_LOGI(TAG, "LQR Controller Initialized (Decoupled Position Kx=%.3f)", (double)s_cfg.k_x);[m
+[32m+[m[32m    ESP_LOGI(TAG, "Gains: Kv=%.3f, Kth=%.3f, Kthdot=%.3f | Max PWM=%.0f%%",[m
+[32m+[m[32m             (double)s_cfg.k_v, (double)s_cfg.k_theta, (double)s_cfg.k_theta_dot, (double)s_cfg.max_duty);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfloat lqr_controller_compute(const robot_state_t *state, float target_x, float target_v, bool *is_active)[m
+[32m+[m[32m{[m
+[32m+[m[32m    if (!state || !is_active) {[m
+[32m+[m[32m        return 0.0f;[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Safety shutdown if tilt exceeds limit (+/- 25 degrees)[m
+[32m+[m[32m    if (fabsf(state->theta) > s_cfg.max_tilt_rad) {[m
+[32m+[m[32m        *is_active = false;[m
+[32m+[m[32m        return 0.0f;[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // Arm controller when brought close to vertical[m
+[32m+[m[32m    if (!(*is_active)) {[m
+[32m+[m[32m        if (fabsf(state->theta) < s_cfg.arm_tilt_rad) {[m
+[32m+[m[32m            *is_active = true;[m
+[32m+[m[32m            ESP_LOGI(TAG, "Controller ARMED! Pitch = %.2f deg", (double)(state->theta * 57.29578f));[m
+[32m+[m[32m        } else {[m
+[32m+[m[32m            return 0.0f;[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    // State errors[m
+[32m+[m[32m    float err_x = state->x - target_x;[m
+[32m+[m[32m    float err_v = state->v - target_v;[m
+[32m+[m[32m    float err_theta = state->theta;[m
+[32m+[m[32m    float err_theta_dot = state->theta_dot;[m
+[32m+[m
+[32m+[m[32m    // LQR control law: u = -(Kx*err_x + Kv*err_v + Kth*err_th + Kthdot*err_thdot)[m
+[32m+[m[32m    float torque_demand = -(s_cfg.k_x * err_x +[m
+[32m+[m[32m                            s_cfg.k_v * err_v +[m
+[32m+[m[32m                            s_cfg.k_theta * err_theta +[m
+[32m+[m[32m                            s_cfg.k_theta_dot * err_theta_dot);[m
+[32m+[m
+[32m+[m[32m    float duty = torque_demand * K_TORQUE_TO_DUTY;[m
+[32m+[m
+[32m+[m[32m    // Saturate duty cycle[m
+[32m+[m[32m    if (duty > s_cfg.max_duty) duty = s_cfg.max_duty;[m
+[32m+[m[32m    if (duty < -s_cfg.max_duty) duty = -s_cfg.max_duty;[m
+[32m+[m
+[32m+[m[32m    return duty;[m
+[32m+[m[32m}[m
+
+[33mcommit 266934cda0fb486830490a1eefef05ea0ece97c3[m
+Author: AhamedRaafiq <ahamadraafiqq@gmail.com>
+Date:   Tue Dec 8 23:33:48 2026 +0530
+
+    Phase 1 Redesign: Discrete LQR (dlqr) with Bryson's rule, relative rotor coupling, and body CoG calibration
+
+[1mdiff --git a/firmware/main/lqr_gains.h b/firmware/main/lqr_gains.h[m
+[1mindex 2a1f5ca..597e8d8 100644[m
+[1m--- a/firmware/main/lqr_gains.h[m
+[1m+++ b/firmware/main/lqr_gains.h[m
+[36m@@ -1,38 +1,29 @@[m
+[31m-/**[m
+[31m- * ============================================================================[m
+[31m- * @file    lqr_gains.h[m
+[31m- * @brief   AUTO-GENERATED PHASE 1 OPTIMAL LQR GAINS & PHYSICAL CONSTANTS[m
+[31m- * @author  Ahamed Raafiq (Self-Balancing Robot Controller)[m
+[31m- * ============================================================================[m
+[31m- */[m
+[31m-[m
+ #ifndef LQR_GAINS_H_[m
+ #define LQR_GAINS_H_[m
+ [m
+[31m-// --- Real Hardware Physical Constants ---[m
+ #define ROBOT_TOTAL_MASS_KG         0.7000f[m
+ #define ROBOT_BODY_MASS_KG          0.6000f[m
+[32m+[m[32m#define ROBOT_WHEELS_MASS_KG        0.1000f[m
+ #define ROBOT_WHEEL_RADIUS_M        0.0335f[m
+[31m-#define ROBOT_AXLE_TO_COG_L_M       0.0565f[m
+[32m+[m[32m#define ROBOT_AXLE_TO_COG_L_M       0.065917f[m
+ #define ROBOT_TRACK_WIDTH_M         0.1450f[m
+ [m
+[31m-// --- Actuator & PWM Register Scaling ---[m
+ #define MOTOR_NOMINAL_VOLTAGE       12.0f[m
+[32m+[m[32m#define MOTOR_ARMATURE_RESISTANCE   10.0f[m
+[32m+[m[32m#define MOTOR_STALL_CURRENT_A       1.20f[m
+[32m+[m[32m#define MOTOR_GEAR_RATIO            21.3f[m
+[32m+[m[32m#define MOTOR_GEARBOX_EFFICIENCY    0.70f[m
+[32m+[m[32m#define MOTOR_KT_NM_PER_A           0.017613f[m
+[32m+[m[32m#define MOTOR_KE_VS_PER_RAD         0.017613f[m
+ #define MOTOR_STALL_TORQUE_TOTAL_NM 0.6303f[m
+[31m-#define MOTOR_TORQUE_TO_VOLT_KV     0.052521f[m
+[31m-#define MOTOR_PWM_DEADZONE_10BIT    85[m
+[31m-#define ROBOT_SAFETY_TILT_LIMIT_DEG 35.0f[m
+ [m
+[31m-// --- Optimal LQR Feedback Gains: u = -(K_x*x + K_v*v + K_th*th + K_w*w) ---[m
+[31m-#define LQR_GAIN_POS_X              (-4.472136f)[m
+[31m-#define LQR_GAIN_VEL_X              (-9.772448f)[m
+[31m-#define LQR_GAIN_PITCH_THETA        (-27.650588f)[m
+[31m-#define LQR_GAIN_PITCH_RATE_DOT     (-7.354966f)[m
+[32m+[m[32m#define ROBOT_SAFETY_TILT_LIMIT_DEG 35.0f[m
+[32m+[m[32m#define IMU_GYRO_DLPF_CONFIG_92HZ   0x02[m
+[32m+[m[32m#define MOTOR_DEADZONE_PWM_10BIT    85[m
+ [m
+[31m-// --- Closed-Loop Eigenvalue Poles ---[m
+[31m-// Pole 1: -3090.3130 + 0.0000j[m
+[31m-// Pole 2: -2.6253 + 0.0000j[m
+[31m-// Pole 3: -0.6512 + 0.5458j[m
+[31m-// Pole 4: -0.6512 + -0.5458j[m
+[32m+[m[32m#define LQR_GAIN_POS_X              (-2.499878f)[m
+[32m+[m[32m#define LQR_GAIN_VEL_X              (-2.288220f)[m
+[32m+[m[32m#define LQR_GAIN_PITCH_THETA        (-3.565860f)[m
+[32m+[m[32m#define LQR_GAIN_PITCH_RATE_DOT     (-0.457813f)[m
+ [m
+[31m-#endif /* LQR_GAINS_H_ */[m
+[32m+[m[32m#endif[m
+
+[33mcommit b27c42bf7c2fddc1003e770a547c7fa1030c1e86[m
+Author: AhamedRaafiq <ahamadraafiqq@gmail.com>
+Date:   Sat Dec 5 23:08:58 2026 +0530
+
+    feat(phase-1): derive non-linear dynamics, state-space model, stability audit, and LQR codegen
+
+[1mdiff --git a/firmware/main/lqr_gains.h b/firmware/main/lqr_gains.h[m
+[1mindex d77035a..2a1f5ca 100644[m
+[1m--- a/firmware/main/lqr_gains.h[m
+[1m+++ b/firmware/main/lqr_gains.h[m
+[36m@@ -1,39 +1,38 @@[m
+ /**[m
+[31m- * @file lqr_gains.h[m
+[31m- * @brief Auto-generated LQR control gains and hardware constants.[m
+[31m- * @source Ubuntu Python-Control LQR Solver[m
+[31m- * @specs Body=0.600kg, Wheels=0.100kg, Rw=0.0335m, CoG_lever=0.0565m, Track=0.1450m[m
+[31m- * DO NOT EDIT MANUALLY — Edit top of sim/generate_embedded_c.py and re-run.[m
+[32m+[m[32m * ============================================================================[m
+[32m+[m[32m * @file    lqr_gains.h[m
+[32m+[m[32m * @brief   AUTO-GENERATED PHASE 1 OPTIMAL LQR GAINS & PHYSICAL CONSTANTS[m
+[32m+[m[32m * @author  Ahamed Raafiq (Self-Balancing Robot Controller)[m
+[32m+[m[32m * ============================================================================[m
+  */[m
+ [m
+ #ifndef LQR_GAINS_H_[m
+ #define LQR_GAINS_H_[m
+ [m
+[31m-#ifdef __cplusplus[m
+[31m-extern "C" {[m
+[31m-#endif[m
+[31m-[m
+[31m-// Physical Dimensions (As-Built Hardware)[m
+[31m-#define ROBOT_WHEEL_RADIUS_M        0.033500f[m
+[31m-#define ROBOT_WHEEL_SEPARATION_M    0.145000f[m
+[31m-#define ROBOT_BODY_MASS_KG          0.6000f[m
+[32m+[m[32m// --- Real Hardware Physical Constants ---[m
+ #define ROBOT_TOTAL_MASS_KG         0.7000f[m
+[31m-#define ROBOT_AXLE_TO_COG_M         0.056500f[m
+[32m+[m[32m#define ROBOT_BODY_MASS_KG          0.6000f[m
+[32m+[m[32m#define ROBOT_WHEEL_RADIUS_M        0.0335f[m
+[32m+[m[32m#define ROBOT_AXLE_TO_COG_L_M       0.0565f[m
+[32m+[m[32m#define ROBOT_TRACK_WIDTH_M         0.1450f[m
+ [m
+[31m-// Optimal LQR State Feedback Gains[m
+[31m-// Control Law: u = - (K_pos*x + K_vel*v + K_theta*theta + K_thetadot*theta_dot)[m
+[31m-#define LQR_K_POS                   (-4.472136f)[m
+[31m-#define LQR_K_VEL                   (-6.797352f)[m
+[31m-#define LQR_K_THETA                 (-44.366485f)[m
+[31m-#define LQR_K_THETADOT              (-7.949245f)[m
+[32m+[m[32m// --- Actuator & PWM Register Scaling ---[m
+[32m+[m[32m#define MOTOR_NOMINAL_VOLTAGE       12.0f[m
+[32m+[m[32m#define MOTOR_STALL_TORQUE_TOTAL_NM 0.6303f[m
+[32m+[m[32m#define MOTOR_TORQUE_TO_VOLT_KV     0.052521f[m
+[32m+[m[32m#define MOTOR_PWM_DEADZONE_10BIT    85[m
+[32m+[m[32m#define ROBOT_SAFETY_TILT_LIMIT_DEG 35.0f[m
+ [m
+[31m-// Motor Driver & Safety Constraints[m
+[31m-#define MOTOR_MAX_DUTY_CYCLE        1000.0f[m
+[31m-#define MOTOR_DEADBAND_DUTY         120.0f[m
+[31m-#define MAX_TILT_SAFETY_RAD         0.523599f[m
+[32m+[m[32m// --- Optimal LQR Feedback Gains: u = -(K_x*x + K_v*v + K_th*th + K_w*w) ---[m
+[32m+[m[32m#define LQR_GAIN_POS_X              (-4.472136f)[m
+[32m+[m[32m#define LQR_GAIN_VEL_X              (-9.772448f)[m
+[32m+[m[32m#define LQR_GAIN_PITCH_THETA        (-27.650588f)[m
+[32m+[m[32m#define LQR_GAIN_PITCH_RATE_DOT     (-7.354966f)[m
+ [m
+[31m-#ifdef __cplusplus[m
+[31m-}[m
+[31m-#endif[m
+[32m+[m[32m// --- Closed-Loop Eigenvalue Poles ---[m
+[32m+[m[32m// Pole 1: -3090.3130 + 0.0000j[m
+[32m+[m[32m// Pole 2: -2.6253 + 0.0000j[m
+[32m+[m[32m// Pole 3: -0.6512 + 0.5458j[m
+[32m+[m[32m// Pole 4: -0.6512 + -0.5458j[m
+ [m
+[31m-#endif // LQR_GAINS_H_[m
+[32m+[m[32m#endif /* LQR_GAINS_H_ */[m
+
+[33mcommit b23294203640b44b4c85e78653eb9ca75c02e8b2[m
+Author: AhamedRaafiq <ahamadraafiqq@gmail.com>
+Date:   Sat Dec 5 19:35:08 2026 +0530
+
+    feat(phase-0): initialize LQR control pipeline, MATLAB sync, and embedded C generator
+
+[1mdiff --git a/firmware/main/lqr_gains.h b/firmware/main/lqr_gains.h[m
+[1mnew file mode 100644[m
+[1mindex 0000000..d77035a[m
+[1m--- /dev/null[m
+[1m+++ b/firmware/main/lqr_gains.h[m
+[36m@@ -0,0 +1,39 @@[m
+[32m+[m[32m/**[m
+[32m+[m[32m * @file lqr_gains.h[m
+[32m+[m[32m * @brief Auto-generated LQR control gains and hardware constants.[m
+[32m+[m[32m * @source Ubuntu Python-Control LQR Solver[m
+[32m+[m[32m * @specs Body=0.600kg, Wheels=0.100kg, Rw=0.0335m, CoG_lever=0.0565m, Track=0.1450m[m
+[32m+[m[32m * DO NOT EDIT MANUALLY — Edit top of sim/generate_embedded_c.py and re-run.[m
+[32m+[m[32m */[m
+[32m+[m
+[32m+[m[32m#ifndef LQR_GAINS_H_[m
+[32m+[m[32m#define LQR_GAINS_H_[m
+[32m+[m
+[32m+[m[32m#ifdef __cplusplus[m
+[32m+[m[32mextern "C" {[m
+[32m+[m[32m#endif[m
+[32m+[m
+[32m+[m[32m// Physical Dimensions (As-Built Hardware)[m
+[32m+[m[32m#define ROBOT_WHEEL_RADIUS_M        0.033500f[m
+[32m+[m[32m#define ROBOT_WHEEL_SEPARATION_M    0.145000f[m
+[32m+[m[32m#define ROBOT_BODY_MASS_KG          0.6000f[m
+[32m+[m[32m#define ROBOT_TOTAL_MASS_KG         0.7000f[m
+[32m+[m[32m#define ROBOT_AXLE_TO_COG_M         0.056500f[m
+[32m+[m
+[32m+[m[32m// Optimal LQR State Feedback Gains[m
+[32m+[m[32m// Control Law: u = - (K_pos*x + K_vel*v + K_theta*theta + K_thetadot*theta_dot)[m
+[32m+[m[32m#define LQR_K_POS                   (-4.472136f)[m
+[32m+[m[32m#define LQR_K_VEL                   (-6.797352f)[m
+[32m+[m[32m#define LQR_K_THETA                 (-44.366485f)[m
+[32m+[m[32m#define LQR_K_THETADOT              (-7.949245f)[m
+[32m+[m
+[32m+[m[32m// Motor Driver & Safety Constraints[m
+[32m+[m[32m#define MOTOR_MAX_DUTY_CYCLE        1000.0f[m
+[32m+[m[32m#define MOTOR_DEADBAND_DUTY         120.0f[m
+[32m+[m[32m#define MAX_TILT_SAFETY_RAD         0.523599f[m
+[32m+[m
+[32m+[m[32m#ifdef __cplusplus[m
+[32m+[m[32m}[m
+[32m+[m[32m#endif[m
+[32m+[m
+[32m+[m[32m#endif // LQR_GAINS_H_[m

@@ -27,7 +27,6 @@ static mcpwm_gen_handle_t s_gen_left = NULL;
 
 esp_err_t mcpwm_motor_init(void)
 {
-    // 1. Configure Direction and Standby GPIOs
     gpio_config_t dir_gpio_cfg = {
         .pin_bit_mask = (1ULL << PIN_MOTOR_AIN1) | (1ULL << PIN_MOTOR_AIN2) |
                         (1ULL << PIN_MOTOR_BIN1) | (1ULL << PIN_MOTOR_BIN2) |
@@ -40,14 +39,12 @@ esp_err_t mcpwm_motor_init(void)
     esp_err_t ret = gpio_config(&dir_gpio_cfg);
     if (ret != ESP_OK) return ret;
 
-    // Default: Standby Disabled (LOW)
     gpio_set_level(PIN_MOTOR_STBY, 0);
     gpio_set_level(PIN_MOTOR_AIN1, 0);
     gpio_set_level(PIN_MOTOR_AIN2, 0);
     gpio_set_level(PIN_MOTOR_BIN1, 0);
     gpio_set_level(PIN_MOTOR_BIN2, 0);
 
-    // 2. Configure MCPWM Timer
     mcpwm_timer_config_t timer_config = {
         .group_id = 0,
         .clk_src = MCPWM_TIMER_CLK_SRC_DEFAULT,
@@ -58,21 +55,20 @@ esp_err_t mcpwm_motor_init(void)
     ret = mcpwm_new_timer(&timer_config, &s_timer);
     if (ret != ESP_OK) return ret;
 
-    // 3. Configure Operator
     mcpwm_operator_config_t oper_config = {.group_id = 0};
     ret = mcpwm_new_operator(&oper_config, &s_oper);
     if (ret != ESP_OK) return ret;
+
     ret = mcpwm_operator_connect_timer(s_oper, s_timer);
     if (ret != ESP_OK) return ret;
 
-    // 4. Configure Comparators
     mcpwm_comparator_config_t cmpr_config = {.flags.update_cmp_on_tez = true};
     ret = mcpwm_new_comparator(s_oper, &cmpr_config, &s_cmpr_right);
     if (ret != ESP_OK) return ret;
+
     ret = mcpwm_new_comparator(s_oper, &cmpr_config, &s_cmpr_left);
     if (ret != ESP_OK) return ret;
 
-    // 5. Configure Generators
     mcpwm_generator_config_t gen_r_cfg = {.gen_gpio_num = PIN_MOTOR_PWMA};
     ret = mcpwm_new_generator(s_oper, &gen_r_cfg, &s_gen_right);
     if (ret != ESP_OK) return ret;
@@ -81,7 +77,6 @@ esp_err_t mcpwm_motor_init(void)
     ret = mcpwm_new_generator(s_oper, &gen_l_cfg, &s_gen_left);
     if (ret != ESP_OK) return ret;
 
-    // Generator Actions
     mcpwm_generator_set_action_on_timer_event(s_gen_right,
         MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, MCPWM_TIMER_EVENT_EMPTY, MCPWM_GEN_ACTION_HIGH));
     mcpwm_generator_set_action_on_compare_event(s_gen_right,
@@ -92,15 +87,13 @@ esp_err_t mcpwm_motor_init(void)
     mcpwm_generator_set_action_on_compare_event(s_gen_left,
         MCPWM_GEN_COMPARE_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, s_cmpr_left, MCPWM_GEN_ACTION_LOW));
 
-    // Zero initial PWM
     mcpwm_comparator_set_compare_value(s_cmpr_right, 0);
     mcpwm_comparator_set_compare_value(s_cmpr_left, 0);
 
-    // Enable and start timer
     mcpwm_timer_enable(s_timer);
     mcpwm_timer_start_stop(s_timer, MCPWM_TIMER_START_NO_STOP);
 
-    ESP_LOGI(TAG, "TB6612FNG MCPWM 20 kHz Driver initialized");
+    ESP_LOGI(TAG, "TB6612FNG MCPWM 20 kHz Driver initialized (Forward Polarity)");
     return ESP_OK;
 }
 
@@ -111,31 +104,30 @@ esp_err_t mcpwm_motor_set_standby(bool active)
 
 esp_err_t mcpwm_motor_set_speeds(float left_pct, float right_pct)
 {
-    // Clamp to -100.0% .. +100.0%
     if (left_pct > 100.0f) left_pct = 100.0f;
     if (left_pct < -100.0f) left_pct = -100.0f;
     if (right_pct > 100.0f) right_pct = 100.0f;
     if (right_pct < -100.0f) right_pct = -100.0f;
 
-    // Left Motor Direction: BIN1=0, BIN2=1 for Forward
+    // Corrected Forward Direction: BIN1=1, BIN2=0
     if (left_pct > 0.1f) {
-        gpio_set_level(PIN_MOTOR_BIN1, 0);
-        gpio_set_level(PIN_MOTOR_BIN2, 1);
-    } else if (left_pct < -0.1f) {
         gpio_set_level(PIN_MOTOR_BIN1, 1);
         gpio_set_level(PIN_MOTOR_BIN2, 0);
+    } else if (left_pct < -0.1f) {
+        gpio_set_level(PIN_MOTOR_BIN1, 0);
+        gpio_set_level(PIN_MOTOR_BIN2, 1);
     } else {
         gpio_set_level(PIN_MOTOR_BIN1, 0);
         gpio_set_level(PIN_MOTOR_BIN2, 0);
     }
 
-    // Right Motor Direction (Mirrored): AIN1=1, AIN2=0 for Forward
+    // Corrected Forward Direction: AIN1=0, AIN2=1
     if (right_pct > 0.1f) {
-        gpio_set_level(PIN_MOTOR_AIN1, 1);
-        gpio_set_level(PIN_MOTOR_AIN2, 0);
-    } else if (right_pct < -0.1f) {
         gpio_set_level(PIN_MOTOR_AIN1, 0);
         gpio_set_level(PIN_MOTOR_AIN2, 1);
+    } else if (right_pct < -0.1f) {
+        gpio_set_level(PIN_MOTOR_AIN1, 1);
+        gpio_set_level(PIN_MOTOR_AIN2, 0);
     } else {
         gpio_set_level(PIN_MOTOR_AIN1, 0);
         gpio_set_level(PIN_MOTOR_AIN2, 0);
